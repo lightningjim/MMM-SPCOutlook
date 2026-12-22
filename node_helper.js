@@ -3620,7 +3620,7 @@ module.exports = NodeHelper.create({
       // A wpc-hazards-shaped `null` value (or any other non-numeric value) must never reach
       // a predicate — T-19-07's guard, mutation-proven in the probe suite.
       if (typeof entry.value !== "number") continue;
-      if (significance(entry.value)) {
+      if (significance(entry.value, entry.detail)) {
         significantEntry = true;
         break;
       }

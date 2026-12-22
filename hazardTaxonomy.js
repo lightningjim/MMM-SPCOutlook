@@ -222,6 +222,14 @@ const NO_RISK_FLOOR = {
   heatrisk: (category) => category !== null && category >= 1
 };
 
+// True when a convective entry's `detail` carries CIG1 or higher for any hazard: torCig/
+// hailCig/windCig on days 1-2, the combined `cig` on day 3. Days 4-8 have no CIG product.
+function hasConditionalIntensity(detail) {
+  if (!detail || typeof detail !== "object") return false;
+  return [detail.torCig, detail.hailCig, detail.windCig, detail.cig]
+    .some((cig) => typeof cig === "number" && cig >= 1);
+}
+
 // source id -> significance predicate for D-04's per-day auto-expand trigger. This answers a
 // different question from NO_RISK_FLOOR above: NO_RISK_FLOOR decides "does this reach the
 // payload at all"; SIGNIFICANCE_FLOOR decides "is this serious enough to auto-expand the day
@@ -230,8 +238,8 @@ const NO_RISK_FLOOR = {
 // here, respecting 18 D-15's rejection of one.
 //
 // Threshold decision (locked, option-a — per-source value floor, wpc-hazards never triggers
-// alone): spc-convective >= 4 is ENH; spc-fire >= 2 is CRIT; wpc-ero >= 3 is MDT; wpc-wssi >= 4
-// is MAJOR; heatrisk >= 3 is Major. This is the finest-grained option: it reuses value ladders
+// alone): spc-convective >= 3 is SLGT, or any Conditional Intensity Group >= 1; spc-fire >= 2
+// is CRIT; wpc-ero >= 3 is MDT; wpc-wssi >= 4 is MAJOR; heatrisk >= 3 is Major. This is the finest-grained option: it reuses value ladders
 // that already exist, requires no cross-dimension ranking, and stays conservative on the one
 // presence-only source (wpc-hazards has no severity ladder anywhere in its schema, matching
 // its FLOOR_PREBAKED treatment in NO_RISK_FLOOR above). The accepted cost is that `cold`,
@@ -239,8 +247,15 @@ const NO_RISK_FLOOR = {
 // never independently auto-expand a day; that trade-off was chosen deliberately over making
 // auto-expand near-permanent on busy long-range days where a routine wpc-hazards entry is
 // common.
+//
+// spc-convective was originally ENH. It was lowered to SLGT because a Slight day's
+// tornado/hail/wind breakdown is worth seeing, and widened to accept any CIG because SPC's
+// 2026 probability-to-category tables (spc.noaa.gov/about/outlooks) keep the lowest rung
+// (2% tornado, 5% wind/hail/total) at MRGL under CIG1 — category alone would hide it.
+// Predicates receive (value, detail); only spc-convective reads `detail`, which is still its
+// own source's data.
 const SIGNIFICANCE_FLOOR = {
-  "spc-convective": (value) => value >= 4, // ENH or above
+  "spc-convective": (value, detail) => value >= 3 || hasConditionalIntensity(detail), // SLGT or above, or any CIG
   "spc-fire": (value) => value >= 2, // CRIT or above
   "wpc-ero": (value) => value >= 3, // MDT or above
   "wpc-wssi": (value) => value >= 4, // MAJOR or above

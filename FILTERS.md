@@ -223,12 +223,17 @@ still renders its compact line.
 
 | Source | Auto-expands at | Tier |
 |---|---|---|
-| `spc-convective` | `>= 4` | ENH or above |
+| `spc-convective` | `>= 3`, **or** any CIG `>= 1` | SLGT or above, or MRGL with a Conditional Intensity area |
 | `spc-fire` | `>= 2` | CRIT or above |
 | `wpc-ero` | `>= 3` | MDT or above |
 | `wpc-wssi` | `>= 4` | MAJOR or above |
 | `heatrisk` | `>= 3` | Major or above |
 | `wpc-hazards` | **never alone** | presence-only source, no severity ladder exists |
+
+The CIG clause exists because SPC's conversion tables keep the lowest probabilities (2% tornado,
+5% wind/hail, 5% total severe on day 3) at `MRGL` under CIG1, so a category-only floor would hide
+a significant-severe signal. CIG2 and CIG3 always convert to `SLGT` or higher. Days 4–8 have no
+CIG product, so they expand at 15% (`SLGT`) or above.
 
 Accepted cost of the `wpc-hazards` rule: the dimensions **cold**, **wind** and **heavy-precip**
 have no other source, so they can never auto-expand a day on their own. Chosen deliberately over

@@ -11237,25 +11237,25 @@ const scenarios = [
   },
   {
     // RPT-02/D-04: a surviving spc-convective entry at or above its own SIGNIFICANCE_FLOOR
-    // cutoff (ENH, value 4) must set days["1"].autoExpand true. Control: the identical
-    // fixture one tier lower (SLGT, value 3) must NOT trigger — proving the flag tracks the
+    // cutoff (SLGT, value 3) must set days["1"].autoExpand true. Control: the identical
+    // fixture one tier lower (MRGL, value 2, no CIG) must NOT trigger — proving the flag tracks the
     // locked threshold rather than mere presence of an entry.
     //
     // 19-08 gap closure: autoExpand is now `significance AND expansion-adds-something`, so
     // this scenario's fixture must satisfy the second clause for the FIRST clause to be the
     // thing under test. It supplies a real day-1 tornado probability, which makes the entry
     // carry its `detail` sub-object and satisfies clause (b) — leaving the significance floor
-    // as the only variable between the ENH case and the SLGT control. Without this the
+    // as the only variable between the SLGT case and the MRGL control. Without this the
     // scenario would go green for the wrong reason (both cases false, one of them because
     // the fixture carried no detail rather than because it missed the floor).
     // Mutation to prove RED: change the significance predicate call in
     // _resolveGridDayAutoExpand to a bare truthiness test on entry.value.
     name: "rpt02-autoexpand-true-when-a-winning-entry-clears-its-own-significance-floor",
     run: async (helper) => {
-      const SPC_ENH_BODY_LOCAL = {
+      const SPC_MRGL_BODY_LOCAL = {
         type: "FeatureCollection",
         features: [
-          { type: "Feature", properties: { LABEL: "ENH" }, geometry: { type: "Polygon", coordinates: [SAMPLE_RING] } }
+          { type: "Feature", properties: { LABEL: "MRGL" }, geometry: { type: "Polygon", coordinates: [SAMPLE_RING] } }
         ]
       };
       const SPC_TOR_BODY_LOCAL = {
@@ -11280,10 +11280,10 @@ const scenarios = [
         return out;
       };
       try {
-        const enh = await runWithBody(SPC_ENH_BODY_LOCAL);
-        const entry = enh.days["1"].hazards.find((h) => h.source === "spc-convective");
-        if (!entry || entry.value !== 4 || entry.suppressedBy !== null) {
-          throw new Error(`precondition failed: expected a surviving spc-convective entry with value 4 (ENH) on day 1, got ${JSON.stringify(entry)}`);
+        const slgt = await runWithBody(SPC_SLGT_BODY);
+        const entry = slgt.days["1"].hazards.find((h) => h.source === "spc-convective");
+        if (!entry || entry.value !== 3 || entry.suppressedBy !== null) {
+          throw new Error(`precondition failed: expected a surviving spc-convective entry with value 3 (SLGT) on day 1, got ${JSON.stringify(entry)}`);
         }
         // Precondition guard (15 D-10): the fixture must actually carry `detail`, or the
         // assertion below would be observing the expansion-adds-something clause rather than
@@ -11291,22 +11291,87 @@ const scenarios = [
         if (!entry.detail || typeof entry.detail !== "object") {
           throw new Error(`precondition failed: fixture must produce a convective detail sub-object so the significance floor is the only variable, got ${JSON.stringify(entry)}`);
         }
-        if (enh.days["1"].autoExpand !== true) {
-          throw new Error(`RPT-02: expected days["1"].autoExpand === true for an ENH-tier surviving entry, got ${JSON.stringify(enh.days["1"].autoExpand)}`);
+        if (slgt.days["1"].autoExpand !== true) {
+          throw new Error(`RPT-02: expected days["1"].autoExpand === true for a SLGT-tier surviving entry, got ${JSON.stringify(slgt.days["1"].autoExpand)}`);
         }
         for (let d = 1; d <= 14; d++) {
-          if (typeof enh.days[String(d)].autoExpand !== "boolean") {
-            throw new Error(`days["${d}"].autoExpand expected boolean on all 14 grid days, got ${JSON.stringify(enh.days[String(d)].autoExpand)}`);
+          if (typeof slgt.days[String(d)].autoExpand !== "boolean") {
+            throw new Error(`days["${d}"].autoExpand expected boolean on all 14 grid days, got ${JSON.stringify(slgt.days[String(d)].autoExpand)}`);
           }
         }
 
-        const slgt = await runWithBody(SPC_SLGT_BODY);
-        const controlEntry = slgt.days["1"].hazards.find((h) => h.source === "spc-convective");
-        if (!controlEntry || controlEntry.value !== 3 || controlEntry.suppressedBy !== null) {
-          throw new Error(`precondition failed: expected a surviving spc-convective entry with value 3 (SLGT) on day 1, got ${JSON.stringify(controlEntry)}`);
+        const mrgl = await runWithBody(SPC_MRGL_BODY_LOCAL);
+        const controlEntry = mrgl.days["1"].hazards.find((h) => h.source === "spc-convective");
+        if (!controlEntry || controlEntry.value !== 2 || controlEntry.suppressedBy !== null) {
+          throw new Error(`precondition failed: expected a surviving spc-convective entry with value 2 (MRGL) on day 1, got ${JSON.stringify(controlEntry)}`);
         }
-        if (slgt.days["1"].autoExpand !== false) {
-          throw new Error(`control: expected days["1"].autoExpand === false for a SLGT-tier (below the >=4 ENH floor) entry, got ${JSON.stringify(slgt.days["1"].autoExpand)}`);
+        if (mrgl.days["1"].autoExpand !== false) {
+          throw new Error(`control: expected days["1"].autoExpand === false for a MRGL-tier (below the >=3 SLGT floor, no CIG) entry, got ${JSON.stringify(mrgl.days["1"].autoExpand)}`);
+        }
+      } finally {
+        turfStub.pointInPolygon = originalPointInPolygon;
+      }
+    }
+  },
+  {
+    // SPC's conversion tables keep the lowest probability rung (2% tornado, 5% wind/hail/
+    // total) at MRGL under CIG1, so a MRGL day can carry a significant-severe signal that
+    // the category alone hides. Each CIG layer must expand its own MRGL day by itself; the
+    // other two days, MRGL with probabilities but no CIG, are the control in every run.
+    // Mutation to prove RED: drop hasConditionalIntensity from SIGNIFICANCE_FLOOR, stop
+    // passing entry.detail to the predicate, or delete any one key it reads.
+    name: "rpt02-autoexpand-marginal-day-expands-only-when-a-cig-area-covers-it",
+    run: async (helper) => {
+      const bodyFor = (label) => ({
+        type: "FeatureCollection",
+        features: [
+          { type: "Feature", properties: { LABEL: label }, geometry: { type: "Polygon", coordinates: [SAMPLE_RING] } }
+        ]
+      });
+      const cases = [
+        [null, null, null],
+        ["1", "day1otlk_cigtorn", "torCig"],
+        ["1", "day1otlk_cighail", "hailCig"],
+        ["1", "day1otlk_cigwind", "windCig"],
+        ["2", "day2otlk_cigtorn", "torCig"],
+        ["2", "day2otlk_cighail", "hailCig"],
+        ["2", "day2otlk_cigwind", "windCig"],
+        ["3", "day3otlk_cigprob", "cig"]
+      ];
+      const originalPointInPolygon = turfStub.pointInPolygon;
+      try {
+        for (const [cigDay, cigLayer, cigField] of cases) {
+          resetHelper(helper);
+          resetLogs();
+          helper._products = {};
+          turfStub.pointInPolygon = () => true;
+          const tag = cigLayer || "none";
+          const layer = (label, key) => () => httpResponse({ body: bodyFor(label), etag: `rpt02-cig-${tag}-${key}` });
+          installHttp(helper, [
+            ...(cigLayer ? [[`${cigLayer}.lyr.geojson`, layer("CIG1", "cig")]] : []),
+            ["otlk_cat.lyr.geojson", layer("MRGL", "cat")],
+            ["otlk_torn.lyr.geojson", layer("0.02", "torn")],
+            // A hazard's CIG is only read where that hazard has a probability, as in SPC's data.
+            ["otlk_hail.lyr.geojson", layer("0.05", "hail")],
+            ["otlk_wind.lyr.geojson", layer("0.05", "wind")],
+            ["day3otlk_prob.lyr.geojson", layer("0.05", "prob")],
+            [".lyr.geojson", () => httpResponse({ body: EMPTY_FEATURE_COLLECTION, etag: `rpt02-cig-${tag}-empty` })]
+          ]);
+          const out = await helper.getSpcOutlook(PROBE_LAT, PROBE_LON, false, {});
+          assertPayloadIntact(out);
+          for (const d of ["1", "2", "3"]) {
+            const entry = out.days[d].hazards.find((h) => h.source === "spc-convective");
+            if (!entry || entry.value !== 2 || !entry.detail) {
+              throw new Error(`precondition failed (${tag}): expected a MRGL entry with detail on day ${d}, got ${JSON.stringify(entry)}`);
+            }
+            const expected = d === cigDay;
+            if (expected && entry.detail[cigField] !== 1) {
+              throw new Error(`precondition failed (${tag}): expected detail.${cigField} === 1 on day ${d}, got ${JSON.stringify(entry.detail)}`);
+            }
+            if (out.days[d].autoExpand !== expected) {
+              throw new Error(`RPT-02 (${tag}): expected days["${d}"].autoExpand === ${expected}, got ${JSON.stringify(out.days[d].autoExpand)}`);
+            }
+          }
         }
       } finally {
         turfStub.pointInPolygon = originalPointInPolygon;
